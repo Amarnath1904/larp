@@ -187,6 +187,12 @@ fn auto_stream_budget(asked: u64, process_budget: u64, physical: u64) -> u64 {
     (process_budget.min(physical) / 3) & !0xFFFF
 }
 
+/// Experimental Series S title-pool cap for the RTX 4050 Laptop. Leave one
+/// quarter of the smaller launch-time budget outside the pool calculation.
+fn laptop_stream_budget(process: u64, physical: u64) -> u64 {
+    (process.min(physical) / 4 * 3) & !0xFFFF
+}
+
 /// Where the title's pool budget came from: [`BUDGET_TITLES`] until
 /// [`lower_budget`] lowers it.
 static BUDGET_FROM: AtomicU8 = AtomicU8::new(BUDGET_TITLES);
@@ -232,7 +238,16 @@ fn lower_budget() {
     let source = if asked != 0 { "--stream-budget" } else { "auto for this card's memory" };
     let physical = crate::host::host().map_or(0, |h| h.adapter_memory());
     let process = crate::cardmem::figures().map_or(0, |f| f.budget);
-    let asked = auto_stream_budget(asked, process, physical);
+    let asked = if asked == 0
+        && crate::console::current() == crate::console::Console::SeriesS
+        && crate::host::host().is_some_and(|h| h.is_rtx4050_laptop())
+    {
+        let budget = laptop_stream_budget(process, physical);
+        tracing::info!(budget_mib = budget >> 20, "RTX 4050 Laptop Series S streaming policy");
+        budget
+    } else {
+        auto_stream_budget(asked, process, physical)
+    };
     if asked == 0 {
         return;
     }
@@ -1298,6 +1313,15 @@ pub(crate) fn line(frames: f64) {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn laptop_budget_tracks_process_pressure_and_physical_limit() {
+        const MIB: u64 = 1 << 20;
+        assert_eq!(laptop_stream_budget(5152 * MIB, 5920 * MIB), 3864 * MIB);
+        assert_eq!(laptop_stream_budget(4 << 30, 6 << 30), 3 << 30);
+        assert_eq!(laptop_stream_budget(8 << 30, 6 << 30), 4608 * MIB);
+        assert_eq!(laptop_stream_budget(0, 6 << 30), 0);
+    }
 
     #[test]
     fn auto_stream_budget_only_lowers_small_cards_without_an_asked_budget() {

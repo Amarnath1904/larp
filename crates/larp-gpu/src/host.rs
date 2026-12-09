@@ -17798,6 +17798,12 @@ impl Host {
             .map_or(0, |d| d.DedicatedVideoMemory as u64)
     }
 
+    pub(crate) fn is_rtx4050_laptop(&self) -> bool {
+        !on_wine()
+            && self.adapter.as_ref().and_then(|a| unsafe { a.GetDesc1() }.ok())
+                .is_some_and(|d| d.VendorId == 0x10de && d.DeviceId == 0x28e1)
+    }
+
     /// Whether the host GPU adapter is an AMD GPU (`VendorId == 0x1002`).
     pub(crate) fn is_amd(&self) -> bool {
         self.adapter
